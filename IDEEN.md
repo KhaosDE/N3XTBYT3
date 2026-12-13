@@ -289,6 +289,42 @@ jeder Aufgabe ohne Hinweis, was zu tippen ist und warum?
 - In `STAND.md`: Zahl der Befunde vorher/nachher, je Kurs.
 - Tobi spielt Windows-Lektion 6 und weiß bei jeder Aufgabe ohne Hinweis, was zu tippen ist.
 
+## Szenario: Server hängt nach Update-Neustart – welche von drei Einheiten?
+Status: offen
+Datum: 13.12.2026
+Was: Neues Windows-Server-Szenario nach einer echten Situation an Tobis Arbeitsplatz (Daten
+erfunden). Drei Einheiten: zwei Server-Einheiten (erfunden: 192.168.20.11 und 192.168.20.12)
+und davor ein Gerät „Defendo“ (vermutlich Firewall/Router – noch von Tobi zu bestätigen), über das
+zwei Gebäude verbunden sind. Der Server ist ausgefallen; die Uhrzeit ist ungefähr bekannt. Verdacht:
+Ein Update wollte neu starten, und der Server ist beim Neustart hängen geblieben.
+Warum: Tobi erlebt das in echt und kann bisher nur neu starten bzw. kalt starten. Er will lernen,
+**wo** der Fehler liegt und **wie** man das im Log gezielt nachweist.
+Baut auf: `srv-ereignisanzeige-neustart` (Ereignis 1074, `Get-WinEvent -FilterHashtable`) und die
+Mehr-Rechner-Szenarien (`rechner`, Wechsel per `Enter-PSSession`).
+
+### Ablauf (Entwurf)
+1. **Eingrenzen vom PC aus:** `ping` auf Defendo, .11 und .12, dann `Test-NetConnection <IP> -Port 3389`
+   (bzw. 445). Logik: Defendo antwortet nicht → Fehler bei/vor dem Defendo; Defendo ja, Server nein →
+   Server; Server antwortet, Dienst nicht → Server läuft nur halb.
+2. **Auf den Server** (nach dem Kaltstart): `Enter-PSSession` bzw. `-ComputerName`.
+3. **Log im Zeitfenster lesen:** `Get-WinEvent -FilterHashtable @{LogName='System'; StartTime=…; EndTime=…}`.
+4. **Gezielt die Neustart-Ereignisse:** 1074 (wer/was hat neu gestartet – hier das Update),
+   6006 (sauber beendet), 6005 (wieder gestartet), 6008 (unerwartet heruntergefahren), 41 (Kernel-Power:
+   ohne sauberes Herunterfahren neu gestartet = Kaltstart).
+5. **Update nachweisen:** Ereignisse der Quelle `Microsoft-Windows-WindowsUpdateClient` (u. a. 43 Installation
+   begonnen, 19 erfolgreich, 20 fehlgeschlagen) und `Get-HotFix | Sort-Object InstalledOn -Descending`.
+6. **Schluss ziehen:** 1074 durch das Update → kein 6005 bis zum Kaltstart → danach 41 und 6008 = beim
+   Neustart hängen geblieben. Die Lücke zwischen 1074 und 41 ist die Hängezeit.
+Das Defendo-Gerät hat ein eigenes Protokoll (meist im Web-Oberfläche des Geräts), nicht in PowerShell –
+im Szenario nur als Hinweis.
+
+### Vor der Freigabe offen
+- Was genau sind .11, .12 und der „Defendo“ (zwei Server? Server + Verwaltungszugang wie iDRAC/iLO?
+  Host + virtuelle Maschine? Firewall oder etwas anderes?) – davon hängt ab, welche Befehle passen.
+- Alle Ereignis-IDs und Ausgaben vor dem Bau gegen Microsoft Learn prüfen (Regel 2), `ungeprueft`.
+- Lernprinzip: Neue Befehle/Zusätze (`StartTime`, `EndTime`, `ProviderName`, `Get-HotFix`,
+  `Test-NetConnection -Port`) müssen vorher erklärt sein oder in der Erklärung des Szenarios stehen.
+
 ## Szenarien aus gelösten Problemen in Tobis Notizen
 Status: offen
 Datum: 04.11.2026
