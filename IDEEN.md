@@ -290,40 +290,74 @@ jeder Aufgabe ohne Hinweis, was zu tippen ist und warum?
 - Tobi spielt Windows-Lektion 6 und weiß bei jeder Aufgabe ohne Hinweis, was zu tippen ist.
 
 ## Szenario: Server hängt nach Update-Neustart – welche von drei Einheiten?
-Status: offen
+Status: freigegeben
 Datum: 13.12.2026
-Was: Neues Windows-Server-Szenario nach einer echten Situation an Tobis Arbeitsplatz (Daten
-erfunden). Drei Einheiten: zwei Server-Einheiten (erfunden: 192.168.20.11 und 192.168.20.12)
-und davor ein Gerät „Defendo“ (vermutlich Firewall/Router – noch von Tobi zu bestätigen), über das
-zwei Gebäude verbunden sind. Der Server ist ausgefallen; die Uhrzeit ist ungefähr bekannt. Verdacht:
-Ein Update wollte neu starten, und der Server ist beim Neustart hängen geblieben.
-Warum: Tobi erlebt das in echt und kann bisher nur neu starten bzw. kalt starten. Er will lernen,
-**wo** der Fehler liegt und **wie** man das im Log gezielt nachweist.
-Baut auf: `srv-ereignisanzeige-neustart` (Ereignis 1074, `Get-WinEvent -FilterHashtable`) und die
-Mehr-Rechner-Szenarien (`rechner`, Wechsel per `Enter-PSSession`).
+Was: Neues Windows-Server-Szenario nach einer echten Situation an Tobis Arbeitsplatz (alle Namen,
+Adressen und Zeiten erfunden). Ausfall eingrenzen, Ursache im Ereignisprotokoll nachweisen, sauber
+an den IT-Dienstleister melden.
+Warum: Tobi erlebt das in echt und kann bisher nur neu bzw. kalt starten. Er will lernen, **wo** der
+Fehler liegt und **wie** man das im Log gezielt nachweist.
+Baut auf: `srv-ereignisanzeige-neustart` (Ereignis 1074, `Get-WinEvent -FilterHashtable`),
+Mehr-Rechner-Szenarien (`rechner`, `Enter-PSSession`), Grundkurs `gk-srv-ereignisse`.
 
-### Ablauf (Entwurf)
-1. **Eingrenzen vom PC aus:** `ping` auf Defendo, .11 und .12, dann `Test-NetConnection <IP> -Port 3389`
-   (bzw. 445). Logik: Defendo antwortet nicht → Fehler bei/vor dem Defendo; Defendo ja, Server nein →
-   Server; Server antwortet, Dienst nicht → Server läuft nur halb.
-2. **Auf den Server** (nach dem Kaltstart): `Enter-PSSession` bzw. `-ComputerName`.
-3. **Log im Zeitfenster lesen:** `Get-WinEvent -FilterHashtable @{LogName='System'; StartTime=…; EndTime=…}`.
-4. **Gezielt die Neustart-Ereignisse:** 1074 (wer/was hat neu gestartet – hier das Update),
-   6006 (sauber beendet), 6005 (wieder gestartet), 6008 (unerwartet heruntergefahren), 41 (Kernel-Power:
-   ohne sauberes Herunterfahren neu gestartet = Kaltstart).
-5. **Update nachweisen:** Ereignisse der Quelle `Microsoft-Windows-WindowsUpdateClient` (u. a. 43 Installation
-   begonnen, 19 erfolgreich, 20 fehlgeschlagen) und `Get-HotFix | Sort-Object InstalledOn -Descending`.
-6. **Schluss ziehen:** 1074 durch das Update → kein 6005 bis zum Kaltstart → danach 41 und 6008 = beim
-   Neustart hängen geblieben. Die Lücke zwischen 1074 und 41 ist die Hängezeit.
-Das Defendo-Gerät hat ein eigenes Protokoll (meist im Web-Oberfläche des Geräts), nicht in PowerShell –
-im Szenario nur als Hinweis.
+### Aufbau (laut Tobi, 13.12.2026)
+- **SRV1** (192.168.20.11) und **SRV2** (192.168.20.12): zwei Server-Einheiten (Hauptplatine und
+  Arbeitsspeicher; die Festplatten stecken in einem eigenen Gehäuse). Windows Server.
+- **Defendo** (192.168.20.1): die Firewall, ein eigenes Gerät, verbindet die zwei Gebäude mit den
+  Servern. Im Terminal nur per `ping` erreichbar; kein PowerShell-Zugang. Neu starten heißt dort Kaltstart.
+- **PC-HAUS2** (192.168.20.50): Ausgangspunkt, ein Arbeitsplatz im zweiten Gebäude.
 
-### Vor der Freigabe offen
-- Was genau sind .11, .12 und der „Defendo“ (zwei Server? Server + Verwaltungszugang wie iDRAC/iLO?
-  Host + virtuelle Maschine? Firewall oder etwas anderes?) – davon hängt ab, welche Befehle passen.
-- Alle Ereignis-IDs und Ausgaben vor dem Bau gegen Microsoft Learn prüfen (Regel 2), `ungeprueft`.
-- Lernprinzip: Neue Befehle/Zusätze (`StartTime`, `EndTime`, `ProviderName`, `Get-HotFix`,
-  `Test-NetConnection -Port`) müssen vorher erklärt sein oder in der Erklärung des Szenarios stehen.
+### Geschichte
+Montagmorgen: Im zweiten Gebäude geht die Dokumentationssoftware nicht. Der Ausfall begann in der
+Nacht, ungefähr gegen 03:00 Uhr. Verdacht: Ein Update wollte den Server neu starten, und er ist dabei
+hängen geblieben.
+
+### Ablauf
+**Teil 1 – Eingrenzen (vom PC aus, während des Ausfalls):**
+1. `ping 192.168.20.1` → Defendo antwortet. Folgerung: Netz und Firewall sind in Ordnung.
+2. `ping 192.168.20.12` → SRV2 antwortet.
+3. `ping 192.168.20.11` → SRV1 antwortet nicht.
+4. `Test-NetConnection 192.168.20.12 -Port 3389` → offen (SRV2 läuft richtig); zum Vergleich bei .11 →
+   keine Antwort. Ergebnis: **SRV1** ist ausgefallen.
+5. Dann eine Meldung der Simulation (`"sim": true`, kein erfundener Befehl): SRV1 wird am Gerät kalt
+   gestartet (Einschaltknopf lange drücken) und läuft danach wieder.
+
+**Teil 2 – Ursache nachweisen (nach dem Kaltstart):**
+6. `Enter-PSSession SRV1`.
+7. Zeitfenster lesen: `Get-WinEvent -FilterHashtable @{LogName='System'; StartTime='…02:30'; EndTime='…07:00'}`.
+8. Gezielt: `Get-WinEvent -FilterHashtable @{LogName='System'; Id=1074,6006,6005,6008,41; StartTime='…'}`.
+   Erwartete Reihenfolge (vor dem Bau gegen Microsoft Learn prüfen!): 1074 kurz nach 03:00 (Neustart
+   ausgelöst durch die Update-Installation, Prozess z. B. TrustedInstaller), **kein** 6006 und kein 6005
+   bis zum Kaltstart; danach 6005, 6008 („unerwartet heruntergefahren“) und 41 (Kernel-Power, neu
+   gestartet ohne sauberes Herunterfahren). Lücke zwischen 1074 und dem Kaltstart = Hängezeit.
+9. Update nachweisen: `Get-HotFix | Sort-Object InstalledOn -Descending | Select-Object -First 3` und
+   Ereignisse der Quelle `Microsoft-Windows-WindowsUpdateClient` im Zeitfenster
+   (`ProviderName` im Filter). Erfundene KB-Nummer, im Text als Beispiel gekennzeichnet.
+10. Gegenprobe: Auf SRV2 im selben Zeitfenster kein 41/6008 → nur SRV1 war betroffen.
+
+**Teil 3 – Melden (Erklärung am Ende):** Musterzeilen für den IT-Dienstleister: betroffene Einheit,
+Zeitpunkt des 1074, Kaltstart um …, Ereignisse 41/6008, Update (KB …), Bitte um Prüfung, warum der
+Neustart hing. Ziel: Tobi kann eine Störung so beschreiben, dass der Dienstleister sofort weiß, wo er
+suchen muss.
+
+### Regeln für dieses Szenario
+- Lernprinzip: `Test-NetConnection -Port`, `StartTime`/`EndTime`, `ProviderName`, `Get-HotFix`,
+  `Sort-Object -Descending`, `Select-Object -First` sind entweder im Grundkurs erklärt (dann
+  `voraussetzung` setzen) oder werden in `erklaerung`/`begriffe` dieses Szenarios erklärt. Der
+  Didaktik-Test muss grün bleiben.
+- Erklärung geht die Lösung Schritt für Schritt durch und erklärt jede Ereignis-ID in einfachen Worten.
+- Was genau beim Hängen protokolliert wird (z. B. ob 6008 *und* 41 erscheinen), ist vor dem Bau an der
+  Microsoft-Doku zu prüfen; was sich nicht belegen lässt, wird gekürzt statt erfunden (Regel 2).
+  `pruefstatus: ungeprueft`.
+- Defendo: Erklärung, dass eine Firewall ein eigenes Protokoll in ihrer Weboberfläche hat; im
+  Szenario nur erreichbar/nicht erreichbar.
+- Keine echten Namen, Adressen oder Hersteller des Arbeitsplatzes außer dem von Tobi genannten
+  Gerätenamen „Defendo“.
+
+### Abnahme
+- Szenario ist mit dem Lösungsweg automatisch lösbar (bestehender Test).
+- Didaktik-Test und alle anderen Tests grün.
+- Tobi spielt es und kann danach ohne Hinweis sagen, welche Einheit ausgefallen war und warum.
 
 ## Szenarien aus gelösten Problemen in Tobis Notizen
 Status: offen
